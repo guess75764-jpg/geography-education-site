@@ -25,3 +25,32 @@ export function getPlayerKey(): string {
     return memoryKey;
   }
 }
+
+// ───────────── 학년·반 (게임을 시작하기 전에 입력, 이 브라우저에 기억) ─────────────
+const CLASS_KEY = 'geo-quiz:class';
+
+export interface PlayerClass {
+  grade: number | null; // 1~3학년
+  classNo: number | null; // 1~15반
+}
+
+export const GRADES = [1, 2, 3];
+export const CLASS_NUMBERS = Array.from({ length: 15 }, (_, i) => i + 1);
+
+export function loadPlayerClass(): PlayerClass {
+  try {
+    const v = JSON.parse(localStorage.getItem(CLASS_KEY) ?? 'null');
+    if (v && typeof v === 'object') return { grade: Number(v.grade) || null, classNo: Number(v.classNo) || null };
+  } catch {
+    /* 무시 */
+  }
+  return { grade: null, classNo: null };
+}
+
+export function savePlayerClass(c: PlayerClass) {
+  try {
+    localStorage.setItem(CLASS_KEY, JSON.stringify(c));
+  } catch {
+    /* 저장 못 해도 무시 */
+  }
+}

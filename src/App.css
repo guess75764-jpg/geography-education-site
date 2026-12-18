@@ -590,3 +590,18 @@ button.link.danger { color: var(--wrong); }
 .map-style { font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; margin-top: 2px; }
 .map-style.named { background: #dbeafe; color: #1d4ed8; }
 .map-style.blank { background: #f1f5f9; color: #475569; }
+
+/* 학년·반 선택, 명예의 전당 날짜·반 필터 */
+.class-picker { display: flex; gap: 8px; }
+.class-picker select, .date-picker input[type='date'] {
+  flex: 1; min-width: 0; padding: 9px 10px; border: 1px solid var(--border); border-radius: 10px; background: #fff; font: inherit; font-weight: 600; color: inherit;
+}
+.class-picker select:disabled { opacity: 0.55; }
+.hof-filters { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 12px; }
+.date-picker { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.date-picker input[type='date'] { flex: 1 1 150px; }
+.date-picker .ghost-btn:disabled { opacity: 0.4; }
+.chip-btn { border: 1px solid var(--border); background: #fff; border-radius: 999px; padding: 6px 12px; font-weight: 700; font-size: 0.82rem; }
+.chip-btn.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+.hof-scope { color: var(--primary); }
+.class-chip { font-size: 0.7rem; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: #ecfdf5; color: #047857; white-space: nowrap; }

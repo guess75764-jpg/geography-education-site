@@ -15,12 +15,18 @@ export interface ScoreRow {
   max_combo: number;
   duration_ms: number | null; // 걸린 시간
   challenge: ChallengeCount | null; // 도전 단계 (10·20·40·60문제)
+  grade?: number | null; // 학년 (006 SQL 실행 후)
+  class_no?: number | null; // 반
   created_at: string;
 }
 
 /** 공개된 열 (기록 주인 해시는 DB 가 숨김) */
-const SCORE_COLUMNS =
-  'id,nickname,score,max_score,correct_count,total,quiz_kind,game_mode,max_combo,duration_ms,challenge,created_at';
+const BASE_COLUMNS = 'id,nickname,score,max_score,correct_count,total,quiz_kind,game_mode,max_combo,duration_ms,challenge,created_at';
+const CLASS_COLUMNS = `${BASE_COLUMNS},grade,class_no`;
+
+/** 학년·반 열이 DB 에 있는지 (006 SQL 실행 여부). 처음 실패하면 false 로 바꾸고 예전 방식으로 동작 */
+let hasClassColumns = true;
+const isMissing = (e: unknown) => ['42703', 'PGRST204', 'PGRST202', '42883'].includes((e as { code?: string } | null)?.code ?? '');
 
 export interface NewScore {
   nickname: string;
@@ -30,25 +36,37 @@ export interface NewScore {
   total: number;
   max_combo: number;
   duration_ms: number;
+  grade: number | null;
+  class_no: number | null;
 }
 
-/** 랭킹 기간: 전체 / 오늘 / 최근 7일 */
-export type Period = 'all' | 'today' | 'week';
-
-/** 명예의 전당 필터: 도전 단계별 */
+/** 명예의 전당 필터: 도전 단계 + 날짜(없으면 전체 기간) + 학년·반(없으면 전체) */
 export interface RankingFilter {
   challenge: ChallengeCount;
-  period: Period;
+  /** 'YYYY-MM-DD' (이 컴퓨터 시간 기준 하루). null 이면 전체 기간 */
+  date: string | null;
+  grade: number | null;
+  classNo: number | null;
 }
+
+export const ALL_TIME = (challenge: ChallengeCount): RankingFilter => ({ challenge, date: null, grade: null, classNo: null });
+
+/** 오늘 날짜 'YYYY-MM-DD' (이 컴퓨터 시간 기준) */
+export function todayString(d = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** 학년·반 표시: 2학년 3반 */
+export const classLabel = (grade?: number | null, classNo?: number | null) =>
+  grade ? `${grade}학년${classNo ? ` ${classNo}반` : ''}` : '';
 
 export const scoresEnabled = supabase !== null;
 
-function sinceOf(period: Period): string | null {
-  if (period === 'all') return null;
-  const d = new Date();
-  if (period === 'today') d.setHours(0, 0, 0, 0);
-  else d.setDate(d.getDate() - 7);
-  return d.toISOString();
+/** 'YYYY-MM-DD' 하루의 시작·끝 (이 컴퓨터 시간대 기준) */
+function dayRange(date: string): [string, string] {
+  const [y, m, d] = date.split('-').map(Number);
+  return [new Date(y, m - 1, d).toISOString(), new Date(y, m - 1, d + 1).toISOString()];
 }
 
 function baseQuery(f: RankingFilter, columns: string, head = false) {
@@ -57,10 +75,28 @@ function baseQuery(f: RankingFilter, columns: string, head = false) {
     .select(columns, head ? { count: 'exact', head: true } : undefined)
     .eq('game_mode', 'timeattack')
     .eq('challenge', f.challenge);
-  const since = sinceOf(f.period);
-  if (since) q = q.gte('created_at', since);
+  if (f.date) {
+    const [from, to] = dayRange(f.date);
+    q = q.gte('created_at', from).lt('created_at', to);
+  }
+  if (hasClassColumns && f.grade) q = q.eq('grade', f.grade);
+  if (hasClassColumns && f.classNo) q = q.eq('class_no', f.classNo);
   return q;
 }
+
+/** 학년·반 열이 없을 때(006 SQL 실행 전) 예전 방식으로 한 번 더 시도 */
+async function withClassFallback<T>(run: () => PromiseLike<{ data: T; error: unknown }>): Promise<T> {
+  let { data, error } = await run();
+  if (error && hasClassColumns && isMissing(error)) {
+    hasClassColumns = false;
+    ({ data, error } = await run());
+  }
+  if (error) throw error;
+  return data;
+}
+
+/** 학년·반으로 거를 수 있는지 (006 SQL 실행 여부) */
+export const classFilterReady = () => hasClassColumns;
 
 /** DB 오류를 학생이 이해할 수 있는 말로 바꾼다 */
 export function describeDbError(e: unknown): string {
@@ -98,7 +134,7 @@ export async function findMyScores(nickname: string, challenge: ChallengeCount):
 /** 기록 저장. replace=true 면 내 이전 기록(같은 도전)을 지우고 저장한다. 새 기록 id 를 돌려준다 */
 export async function submitScore(row: NewScore, replace: boolean): Promise<number> {
   if (!supabase) throw new Error('Supabase 가 설정되지 않았습니다.');
-  const { data, error } = await supabase.rpc('submit_score', {
+  const args = {
     p_secret: getPlayerKey(),
     p_nickname: row.nickname.trim(),
     p_challenge: row.challenge,
@@ -108,19 +144,22 @@ export async function submitScore(row: NewScore, replace: boolean): Promise<numb
     p_max_combo: row.max_combo,
     p_duration_ms: row.duration_ms,
     p_replace: replace,
-  });
-  if (error) throw error;
+  };
+  const data = await withClassFallback(() =>
+    supabase!.rpc('submit_score', hasClassColumns ? { ...args, p_grade: row.grade, p_class_no: row.class_no } : args),
+  );
   return Number(data);
 }
 
 export async function fetchRanking(f: RankingFilter, limit = 10): Promise<ScoreRow[]> {
   if (!supabase) return [];
-  const { data, error } = await baseQuery(f, SCORE_COLUMNS)
-    .order('score', { ascending: false })
-    .order('duration_ms', { ascending: true, nullsFirst: false }) // 같은 점수면 더 빨리 끝낸 기록이 위
-    .order('created_at', { ascending: true })
-    .limit(limit);
-  if (error) throw error;
+  const data = await withClassFallback(() =>
+    baseQuery(f, hasClassColumns ? CLASS_COLUMNS : BASE_COLUMNS)
+      .order('score', { ascending: false })
+      .order('duration_ms', { ascending: true, nullsFirst: false }) // 같은 점수면 더 빨리 끝낸 기록이 위
+      .order('created_at', { ascending: true })
+      .limit(limit),
+  );
   return data as unknown as ScoreRow[];
 }
 
@@ -148,12 +187,13 @@ export function withRanks<T extends { score: number }>(rows: T[]): (T & { rank: 
 /** 관리 화면용 기록 목록: 별명 검색, 도전 단계 필터 */
 export async function fetchScoresAdmin(opts: { challenge: ChallengeCount | 'all'; search: string; limit?: number }): Promise<ScoreRow[]> {
   if (!supabase) return [];
-  let q = supabase.from('scores').select(SCORE_COLUMNS);
-  if (opts.challenge !== 'all') q = q.eq('challenge', opts.challenge);
-  const term = opts.search.trim();
-  if (term) q = q.ilike('nickname', `%${term.replace(/[%_]/g, (m) => '\\' + m)}%`);
-  const { data, error } = await q.order('created_at', { ascending: false }).limit(opts.limit ?? 300);
-  if (error) throw error;
+  const data = await withClassFallback(() => {
+    let q = supabase!.from('scores').select(hasClassColumns ? CLASS_COLUMNS : BASE_COLUMNS);
+    if (opts.challenge !== 'all') q = q.eq('challenge', opts.challenge);
+    const term = opts.search.trim();
+    if (term) q = q.ilike('nickname', `%${term.replace(/[%_]/g, (m) => '\\' + m)}%`);
+    return q.order('created_at', { ascending: false }).limit(opts.limit ?? 300);
+  });
   return data as unknown as ScoreRow[];
 }
 

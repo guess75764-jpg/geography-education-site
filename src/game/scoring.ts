@@ -75,16 +75,17 @@ export interface Challenge {
 
 /** 문제 수가 많을수록 높은 칭호에 도전 */
 export const CHALLENGES: Challenge[] = [
-  { count: 10, limitSec: 60, speedMax: 100, timeBonusPerSec: 20, tier: tierById('silver'), title: '지리 실버 도전', countryNames: true },
-  { count: 20, limitSec: 90, speedMax: 150, timeBonusPerSec: 30, tier: tierById('gold'), title: '지리 골드 도전', countryNames: true },
-  { count: 40, limitSec: 150, speedMax: 200, timeBonusPerSec: 40, tier: tierById('grade1'), title: '수능 1등급 도전', countryNames: false },
-  { count: 60, limitSec: 300, speedMax: 250, timeBonusPerSec: 50, tier: tierById('doctor'), title: '지리박사 도전', countryNames: false },
+  { count: 10, limitSec: 120, speedMax: 100, timeBonusPerSec: 20, tier: tierById('silver'), title: '지리 실버 도전', countryNames: true },
+  { count: 20, limitSec: 240, speedMax: 150, timeBonusPerSec: 30, tier: tierById('gold'), title: '지리 골드 도전', countryNames: true },
+  { count: 40, limitSec: 480, speedMax: 200, timeBonusPerSec: 40, tier: tierById('grade1'), title: '수능 1등급 도전', countryNames: false },
+  { count: 60, limitSec: 600, speedMax: 250, timeBonusPerSec: 50, tier: tierById('doctor'), title: '지리박사 도전', countryNames: false },
 ];
 export const challengeOf = (count: number | null | undefined) => CHALLENGES.find((c) => c.count === count) ?? null;
 
-/** 도전 성공 조건: 제한 시간 안에 모든 문제를 풀고, 정답률이 이 값 이상 (1 = 모두 정답).
+/** 도전 성공 조건: 제한 시간 안에 전체 문제 중 이 비율 이상 맞히기 (0.7 = 70%).
+ *  시간 안에 못 푼 문제는 틀린 것으로 친다. 예) 실버 10문제 중 7문제를 맞히면, 나머지 3문제를 못 풀어도 성공.
  *  성공하면 그 단계의 칭호를 얻고 다음 단계가 열린다. */
-export const CLEAR_ACCURACY = 1;
+export const CLEAR_ACCURACY = 0.7;
 
 /** 이 단계에 도전하려면 먼저 성공해야 하는 단계 (실버는 처음부터 열림) */
 export function prerequisiteOf(count: ChallengeCount): Challenge | null {
@@ -109,14 +110,18 @@ export function formatLimit(sec: number): string {
   return s ? `${m}분 ${s}초` : `${m}분`;
 }
 
+/** 도전 성공에 필요한 정답 수 (실버 10문제 → 7개) */
+export const clearNeed = (count: number) => Math.ceil(count * CLEAR_ACCURACY - 1e-9);
+
 /** 이 기록이 도전에 성공했는지 */
-export function isCleared(count: number | null | undefined, correct: number, answered: number, durationMs: number | null): boolean {
+export function isCleared(count: number | null | undefined, correct: number, durationMs: number | null): boolean {
   const c = challengeOf(count);
   if (!c) return false;
-  return answered >= c.count && correct >= Math.ceil(c.count * CLEAR_ACCURACY) && (durationMs ?? 0) <= c.limitSec * 1000 + 500;
+  // 못 푼 문제는 틀린 것: 정답 수를 전체 문제 수(c.count) 기준으로 본다
+  return correct >= clearNeed(c.count) && (durationMs ?? 0) <= c.limitSec * 1000 + 500;
 }
 
 /** 기록의 칭호: 도전 성공이면 그 단계의 칭호, 아니면 지리 브론즈 */
 export function tierOfRecord(r: { challenge?: number | null; correct_count: number; total: number; duration_ms: number | null }): Tier {
-  return isCleared(r.challenge, r.correct_count, r.total, r.duration_ms) ? challengeOf(r.challenge)!.tier : BASE_TIER;
+  return isCleared(r.challenge, r.correct_count, r.duration_ms) ? challengeOf(r.challenge)!.tier : BASE_TIER;
 }

@@ -11,12 +11,14 @@ import {
   comboMultiplier,
   formatLimit,
   mapStyleLabel,
+  clearNeed,
   isCleared,
   prerequisiteOf,
   speedBonus,
   type Challenge,
 } from '../game/scoring';
 import { isUnlocked, markCleared } from '../lib/progress';
+import { CLASS_NUMBERS, GRADES, type PlayerClass } from '../lib/player';
 import { fireFinish } from '../game/fx';
 import type { Country } from '../types';
 import ScoreBoard from './ScoreBoard';
@@ -32,6 +34,9 @@ interface Props {
   /** 타임어택 별명 (단계 잠금 해제와 기록에 쓰임) */
   playerName: string;
   onPlayerNameChange: (name: string) => void;
+  /** 학년·반 (명예의 전당을 반별로 보기 위해 기록에 함께 저장) */
+  playerClass: PlayerClass;
+  onPlayerClassChange: (c: PlayerClass) => void;
 }
 
 const PRACTICE_TYPES: [QuizType, string, string][] = [
@@ -40,7 +45,7 @@ const PRACTICE_TYPES: [QuizType, string, string][] = [
   ['mixed', '🎲', '국가 + 도시 무작위'],
 ];
 
-export default function GamePanel({ game, countryById, onOpenRanking, conceptSource, playerName, onPlayerNameChange }: Props) {
+export default function GamePanel({ game, countryById, onOpenRanking, conceptSource, playerName, onPlayerNameChange, playerClass, onPlayerClassChange }: Props) {
   const { phase, current, lastResult } = game;
   const conceptCount = game.poolSize('hint');
 
@@ -51,6 +56,7 @@ export default function GamePanel({ game, countryById, onOpenRanking, conceptSou
     const name = playerName.trim();
     const unlocked = (c: Challenge) => isUnlocked(name, c.count);
     const chOpen = unlocked(ch);
+    const hasClass = !!playerClass.grade && !!playerClass.classNo;
     return (
       <aside className="panel game-panel">
         <h2>🎯 게임</h2>
@@ -76,6 +82,37 @@ export default function GamePanel({ game, countryById, onOpenRanking, conceptSou
               />
             </label>
             <div className="field">
+              학년·반 <span className="muted small">(명예의 전당에서 반별 순위를 볼 때 쓰여요)</span>
+              <div className="class-picker">
+                <select
+                  className="grade-select"
+                  aria-label="학년"
+                  value={playerClass.grade ?? ''}
+                  onChange={(e) => onPlayerClassChange({ ...playerClass, grade: Number(e.target.value) || null })}
+                >
+                  <option value="">학년 선택</option>
+                  {GRADES.map((g) => (
+                    <option key={g} value={g}>
+                      {g}학년
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="class-select"
+                  aria-label="반"
+                  value={playerClass.classNo ?? ''}
+                  onChange={(e) => onPlayerClassChange({ ...playerClass, classNo: Number(e.target.value) || null })}
+                >
+                  <option value="">반 선택</option>
+                  {CLASS_NUMBERS.map((n) => (
+                    <option key={n} value={n}>
+                      {n}반
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="field">
               도전 단계
               <div className="challenge-grid">
                 {CHALLENGES.map((c) => {
@@ -91,7 +128,7 @@ export default function GamePanel({ game, countryById, onOpenRanking, conceptSou
                       <span className="challenge-emoji">{open ? c.tier.emoji : '🔒'}</span>
                       <strong>{c.title}</strong>
                       <span className="small">
-                        {open ? `${c.count}문제 · ${formatLimit(c.limitSec)} · ${mapStyleLabel(c)}` : `${pre?.title.replace(' 도전', '')} ${pre?.count}문제 모두 정답 시 열림`}
+                        {open ? `${c.count}문제 · ${formatLimit(c.limitSec)} · ${mapStyleLabel(c)}` : `${pre?.title.replace(' 도전', '')}에서 ${pre ? clearNeed(pre.count) : 0}문제 이상 정답 시 열림`}
                       </span>
                     </button>
                   );
@@ -100,10 +137,10 @@ export default function GamePanel({ game, countryById, onOpenRanking, conceptSou
             </div>
             <ul className="rules small">
               <li>
-                관리자가 등록한 개념 {ch.count}문제를 <b>{formatLimit(ch.limitSec)}</b> 안에 풀어요
+                관리자가 등록한 개념 {ch.count}문제를 <b>{formatLimit(ch.limitSec)}</b> 안에 풀어요 (못 푼 문제는 틀린 것으로 쳐요)
               </li>
               <li>
-                {CLEAR_ACCURACY >= 1 ? '모두 맞히면' : `정답률 ${Math.round(CLEAR_ACCURACY * 100)}% 이상이면`}{' '}
+                시간 안에 <b>{clearNeed(ch.count)}문제 이상</b>(정답률 {Math.round(CLEAR_ACCURACY * 100)}%) 맞히면{' '}
                 <b>
                   {ch.tier.emoji} {ch.tier.name}
                 </b>{' '}
@@ -127,16 +164,18 @@ export default function GamePanel({ game, countryById, onOpenRanking, conceptSou
             )}
             {!name ? (
               <p className="hint small">별명을 먼저 입력하세요.</p>
+            ) : !hasClass ? (
+              <p className="hint small">몇 학년 몇 반인지 선택해야 시작할 수 있어요.</p>
             ) : (
               !chOpen && (
                 <p className="hint small">
-                  🔒 {prerequisiteOf(ch.count)?.title}의 {prerequisiteOf(ch.count)?.count}문제를 모두 맞혀야 도전할 수 있어요.
+                  🔒 {prerequisiteOf(ch.count)?.title}에서 {clearNeed(prerequisiteOf(ch.count)?.count ?? 0)}문제 이상 맞혀야 도전할 수 있어요.
                 </p>
               )
             )}
             <button
               className="primary big"
-              disabled={conceptCount === 0 || !name || !chOpen}
+              disabled={conceptCount === 0 || !name || !hasClass || !chOpen}
               onClick={() => game.start({ style: 'timeattack' })}
             >
               {chOpen ? `⏱ ${ch.title} 시작!` : '🔒 아직 잠겨 있어요'}
@@ -188,7 +227,7 @@ export default function GamePanel({ game, countryById, onOpenRanking, conceptSou
     );
   }
 
-  if (phase === 'finished') return <ResultPanel game={game} onOpenRanking={onOpenRanking} playerName={playerName.trim()} />;
+  if (phase === 'finished') return <ResultPanel game={game} onOpenRanking={onOpenRanking} playerName={playerName.trim()} playerClass={playerClass} />;
 
   if (!current) return null;
   const isTimed = game.style === 'timeattack';
@@ -272,13 +311,25 @@ export default function GamePanel({ game, countryById, onOpenRanking, conceptSou
 }
 
 /** 결과 화면: 도전 성공 여부·칭호·통계·기록 저장 */
-function ResultPanel({ game, onOpenRanking, playerName }: { game: GameState; onOpenRanking?: () => void; playerName: string }) {
+function ResultPanel({
+  game,
+  onOpenRanking,
+  playerName,
+  playerClass,
+}: {
+  game: GameState;
+  onOpenRanking?: () => void;
+  playerName: string;
+  playerClass: PlayerClass;
+}) {
   const { results, score } = game;
   const correct = results.filter((r) => r.correct).length;
-  const accuracy = results.length ? Math.round((correct / results.length) * 100) : 0;
   const isTimed = game.style === 'timeattack';
   const ch = challengeOf(game.challenge)!;
-  const cleared = isTimed && isCleared(ch.count, correct, results.length, game.elapsedMs);
+  // 타임어택은 못 푼 문제도 틀린 것으로 보고 전체 문제 수로 나눈다
+  const outOf = isTimed ? ch.count : results.length;
+  const accuracy = outOf ? Math.round((correct / outOf) * 100) : 0;
+  const cleared = isTimed && isCleared(ch.count, correct, game.elapsedMs);
   const timedOut = isTimed && results.length < ch.count;
   const nextCh = CHALLENGES[CHALLENGES.indexOf(ch) + 1];
   // 성공하면 다음 단계 열기 (이번에 처음 열렸을 때만 알림)
@@ -314,11 +365,8 @@ function ResultPanel({ game, onOpenRanking, playerName }: { game: GameState; onO
             <>
               <span className="clear-title">도전 실패 😢</span>
               <span className="small">
-                {timedOut
-                  ? `시간 안에 ${results.length}/${ch.count}문제를 풀었어요.`
-                  : CLEAR_ACCURACY >= 1
-                    ? `${ch.count - correct}문제를 틀렸어요. 모두 맞혀야 성공이에요.`
-                    : `정답 ${correct}개 · ${Math.ceil(ch.count * CLEAR_ACCURACY)}개 이상 맞혀야 성공이에요.`}
+                정답 {correct}/{ch.count}개 · {clearNeed(ch.count)}개 이상 맞혀야 성공이에요.
+                {timedOut && ` (시간 안에 ${results.length}문제를 풀었고, 못 푼 문제는 틀린 것으로 쳐요)`}
               </span>
             </>
           )}
@@ -366,6 +414,8 @@ function ResultPanel({ game, onOpenRanking, playerName }: { game: GameState; onO
               total: results.length,
               max_combo: game.maxCombo,
               duration_ms: Math.round(game.elapsedMs),
+              grade: playerClass.grade,
+              class_no: playerClass.classNo,
             }}
             onOpenRanking={onOpenRanking}
           />

@@ -22,7 +22,8 @@ import { fireComboLevelUp, fireCorrect } from './game/fx';
 import { CITIES } from './data/cities';
 import atlas from './data/atlas.json';
 import { colorAt } from './data/palette';
-import type { RankingFilter } from './lib/scores';
+import { ALL_TIME, todayString, type RankingFilter } from './lib/scores';
+import { loadPlayerClass, savePlayerClass, type PlayerClass } from './lib/player';
 import type { HighlightMap, LearnView, Mode } from './types';
 
 const CITY_BY_ID = new Map(CITIES.map((c) => [c.id, c]));
@@ -105,12 +106,18 @@ export default function App() {
       /* 저장 못 해도 무시 */
     }
   };
+  // 학년·반 (게임 시작 전에 꼭 선택, 다음에 왔을 때도 기억)
+  const [playerClass, setPlayerClass] = useState<PlayerClass>(loadPlayerClass);
+  const changePlayerClass = (c: PlayerClass) => {
+    setPlayerClass(c);
+    savePlayerClass(c);
+  };
   // ── 개념 공부 ──
   const study = useStudy(concepts.hints);
   usePreloadCharacters();
 
   // ── 명예의 전당 ──
-  const [rankingFilter, setRankingFilter] = useState<RankingFilter>({ challenge: 10, period: 'all' });
+  const [rankingFilter, setRankingFilter] = useState<RankingFilter>(() => ({ ...ALL_TIME(10), date: todayString() }));
 
   const switchMode = (m: Mode) => {
     setMode(m);
@@ -129,7 +136,8 @@ export default function App() {
     switchMode('learn');
   };
   const openRankingFromGame = () => {
-    setRankingFilter({ challenge: game.challenge, period: 'all' });
+    // 게임을 마치고 보면: 오늘 + 우리 반 순위
+    setRankingFilter({ challenge: game.challenge, date: todayString(), grade: playerClass.grade, classNo: playerClass.classNo });
     switchMode('ranking');
   };
 
@@ -431,6 +439,8 @@ export default function App() {
               conceptSource={concepts.source}
               playerName={playerName}
               onPlayerNameChange={changePlayerName}
+              playerClass={playerClass}
+              onPlayerClassChange={changePlayerClass}
             />
           )}
         </main>

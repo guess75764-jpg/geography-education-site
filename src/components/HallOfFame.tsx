@@ -4,24 +4,35 @@ import {
   fetchRanking,
   scoresEnabled,
   withRanks,
-  type Period,
+  ALL_TIME,
+  classFilterReady,
+  classLabel,
+  todayString,
   type RankingFilter,
   type ScoreRow,
 } from '../lib/scores';
 import { CHALLENGES, challengeOf, formatLimit, tierOfRecord } from '../game/scoring';
 import RankingList from './RankingList';
 import TierBadge from './TierBadge';
+import { CLASS_NUMBERS, GRADES } from '../lib/player';
 
-const PERIODS: [Period, string][] = [
-  ['all', '전체 기간'],
-  ['week', '최근 7일'],
-  ['today', '오늘'],
-];
+/** 2026-12-18 → 12월 18일 (금) */
+function dateTitle(date: string) {
+  const [y, m, d] = date.split('-').map(Number);
+  const day = '일월화수목금토'[new Date(y, m - 1, d).getDay()];
+  return `${m}월 ${d}일 (${day})`;
+}
 
-/** 명예의 전당: 도전 단계별 상위 기록 (시상대 Top 3 + 나머지 목록) */
+function shiftDate(date: string, days: number) {
+  const [y, m, d] = date.split('-').map(Number);
+  return todayString(new Date(y, m - 1, d + days));
+}
+
+/** 명예의 전당: 도전 단계별 상위 기록 (시상대 Top 3 + 나머지 목록).
+ *  showPeriod 이면 날짜·학년·반으로 걸러 반마다 그날의 순위를 볼 수 있다 */
 export default function HallOfFame({
   limit = 10,
-  initial = { challenge: 10, period: 'all' },
+  initial = ALL_TIME(10),
   showPeriod = false,
 }: {
   limit?: number;
@@ -51,6 +62,8 @@ export default function HallOfFame({
   }, [load]);
 
   const ranked = withRanks(rows ?? []);
+  const scope = [filter.date ? dateTitle(filter.date) : '전체 기간', classLabel(filter.grade, filter.classNo) || '전체 학년'].join(' · ');
+  const today = todayString();
   const podium = ranked.slice(0, 3);
   const rest = ranked.slice(3);
 
@@ -60,6 +73,7 @@ export default function HallOfFame({
         <div>
           <h2>🏆 명예의 전당</h2>
           <p className="muted small">
+            {showPeriod && <b className="hof-scope">{scope} · </b>}
             {ch.title} ({ch.count}문제 · {formatLimit(ch.limitSec)}) Top {limit} · 같은 점수면 더 빨리 끝낸 순
           </p>
         </div>
@@ -84,12 +98,59 @@ export default function HallOfFame({
         ))}
       </div>
       {showPeriod && (
-        <div className="pill-tabs sub">
-          {PERIODS.map(([p, label]) => (
-            <button key={p} className={filter.period === p ? 'active' : ''} onClick={() => setFilter((f) => ({ ...f, period: p }))}>
-              {label}
+        <div className="hof-filters">
+          <div className="date-picker">
+            <button className="ghost-btn" aria-label="전날" disabled={!filter.date} onClick={() => filter.date && setFilter((f) => ({ ...f, date: shiftDate(f.date!, -1) }))}>
+              ‹
             </button>
-          ))}
+            <input
+              type="date"
+              aria-label="날짜"
+              value={filter.date ?? ''}
+              max={today}
+              onChange={(e) => setFilter((f) => ({ ...f, date: e.target.value || null }))}
+            />
+            <button
+              className="ghost-btn"
+              aria-label="다음 날"
+              disabled={!filter.date || filter.date >= today}
+              onClick={() => filter.date && setFilter((f) => ({ ...f, date: shiftDate(f.date!, 1) }))}
+            >
+              ›
+            </button>
+            <button className={`chip-btn ${filter.date === today ? 'active' : ''}`} onClick={() => setFilter((f) => ({ ...f, date: today }))}>
+              오늘
+            </button>
+            <button className={`chip-btn ${!filter.date ? 'active' : ''}`} onClick={() => setFilter((f) => ({ ...f, date: null }))}>
+              전체 기간
+            </button>
+          </div>
+          <div className="class-picker">
+            <select aria-label="학년" value={filter.grade ?? ''} onChange={(e) => setFilter((f) => ({ ...f, grade: Number(e.target.value) || null }))}>
+              <option value="">전체 학년</option>
+              {GRADES.map((g) => (
+                <option key={g} value={g}>
+                  {g}학년
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="반"
+              value={filter.classNo ?? ''}
+              disabled={!filter.grade}
+              onChange={(e) => setFilter((f) => ({ ...f, classNo: Number(e.target.value) || null }))}
+            >
+              <option value="">전체 반</option>
+              {CLASS_NUMBERS.map((n) => (
+                <option key={n} value={n}>
+                  {n}반
+                </option>
+              ))}
+            </select>
+          </div>
+          {!classFilterReady() && (
+            <p className="hint small">학년·반으로 거르려면 선생님이 Supabase 에서 006 SQL 을 실행해야 해요. 지금은 전체 학생 순위가 보여요.</p>
+          )}
         </div>
       )}
 
@@ -104,7 +165,9 @@ export default function HallOfFame({
           ))}
         </div>
       ) : rows.length === 0 ? (
-        <p className="hof-empty">아직 {ch.title} 기록이 없어요. 첫 번째 전설이 되어 보세요! 🚀</p>
+        <p className="hof-empty">
+          {showPeriod ? `${scope}에는 아직 ${ch.title} 기록이 없어요.` : `아직 ${ch.title} 기록이 없어요.`} 첫 번째 전설이 되어 보세요! 🚀
+        </p>
       ) : (
         <>
           <div className="podium">
@@ -114,6 +177,7 @@ export default function HallOfFame({
                 <div key={r.id} className={`podium-spot place-${r.rank}`}>
                   <span className="podium-medal">{['🥇', '🥈', '🥉'][r.rank - 1] ?? r.rank}</span>
                   <strong className="podium-name">{r.nickname}</strong>
+                  {r.grade && <span className="class-chip">{classLabel(r.grade, r.class_no)}</span>}
                   <TierBadge tier={tierOfRecord(r)} />
                   <span className="podium-score">{r.score.toLocaleString()}</span>
                   <div className="podium-block">{r.rank}</div>

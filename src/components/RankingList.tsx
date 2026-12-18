@@ -1,4 +1,4 @@
-import { withRanks, type ScoreRow } from '../lib/scores';
+import { classLabel, withRanks, type ScoreRow } from '../lib/scores';
 import TierBadge from './TierBadge';
 import { challengeOf, tierOfRecord } from '../game/scoring';
 import { formatDuration } from './GameHud';
@@ -35,6 +35,7 @@ export default function RankingList({
             {r.nickname}
             <span className="sub">
               <TierBadge tier={tierOfRecord(r)} />
+              {r.grade && <span className="class-chip">{classLabel(r.grade, r.class_no)}</span>}
               {showChallenge && <span className="kind-chip">{challengeOf(r.challenge)?.title ?? '이전 방식'}</span>}
               {r.max_combo >= 3 && <span className="combo-chip">🔥{r.max_combo}</span>}
               {r.duration_ms != null && <span className="time-chip">⏱{formatDuration(r.duration_ms)}</span>}

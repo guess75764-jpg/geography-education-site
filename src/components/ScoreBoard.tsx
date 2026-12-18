@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  ALL_TIME,
   describeDbError,
   fetchRankOf,
   fetchRanking,
@@ -52,7 +53,7 @@ export default function ScoreBoard({
   const [myRank, setMyRank] = useState<{ rank: number; count: number } | null>(null);
 
   const ch = challengeOf(result.challenge)!;
-  const filter: RankingFilter = { challenge: result.challenge, period: 'all' };
+  const filter: RankingFilter = ALL_TIME(result.challenge);
 
   useEffect(() => {
     if (!scoresEnabled) return;

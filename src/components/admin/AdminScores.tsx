@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { deleteScores, describeDbError, fetchScoresAdmin, type ScoreRow } from '../../lib/scores';
+import { classLabel, deleteScores, describeDbError, fetchScoresAdmin, type ScoreRow } from '../../lib/scores';
 import TierBadge from '../TierBadge';
 import { CHALLENGES, challengeOf, tierOfRecord, type ChallengeCount } from '../../game/scoring';
 import { formatDuration } from '../GameHud';
@@ -102,6 +102,7 @@ export default function AdminScores() {
               <input type="checkbox" checked={selected.has(r.id)} onChange={() => toggle(r.id)} aria-label={`${r.nickname} 선택`} />
               <div className="admin-row-main">
                 <strong>{r.nickname}</strong>
+                {r.grade && <span className="class-chip">{classLabel(r.grade, r.class_no)}</span>}
                 <span className="sub">
                   <TierBadge tier={tierOfRecord(r)} />
                   <span className="kind-chip">{challengeOf(r.challenge)?.title ?? '이전 방식 기록'}</span>
